@@ -1,0 +1,34 @@
+name: ALPÉLYS
+description: Example profile for monitoring a ski-resort information website.
+# This is an example only. Replace paths and URLs with verified project values.
+project:
+  path: "D:/projects/ALPELYS"
+  repository: null
+
+monitoring:
+  enabled: false
+  schedule: "0 */6 * * *"
+  checks:
+    - id: station-pages
+      type: http
+      description: Check configured station pages and official links.
+    - id: webcams
+      type: browser
+      description: Verify webcam pages and embedded players, not only HTTP status.
+    - id: piste-maps
+      type: http
+      description: Verify piste-map resource URLs.
+    - id: weather-api
+      type: api
+      description: Validate weather API response status and expected schema.
+    - id: frontend
+      type: browser
+      description: Smoke-test navigation and critical user flows.
+
+repair:
+  autonomy: propose
+  require_tests: true
+  allow_production_deploy: false
+  protected_paths:
+    - ".env"
+    - "**/secrets/**"
