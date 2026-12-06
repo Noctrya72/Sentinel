@@ -151,3 +151,35 @@ button:disabled{opacity:.55;cursor:not-allowed}
 
 /* Diagnostic engine */
 .diagnostic-findings{display:grid;gap:10px;margin-top:18px}.finding-card{border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--surface-2)}.finding-top{display:flex;align-items:center;justify-content:space-between;gap:12px}.finding-top strong{font-size:12px}.finding-card p{font-size:12px;line-height:1.55;margin:9px 0;color:var(--text)}.finding-card small{font-size:10px;color:var(--muted)}.finding-card pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface);padding:9px;border-radius:7px;font-size:10px;color:var(--muted)}.finding-recommendation{font-size:11px;color:var(--muted);margin-top:8px}.severity{font-size:9px;text-transform:uppercase;font-weight:800;letter-spacing:.5px;padding:5px 7px;border-radius:6px;background:var(--surface);color:var(--muted)}.severity-high,.severity-critical{color:#c34d4d;background:#fff0f0}.severity-medium{color:#ad7929;background:#fff6e8}.severity-low{color:#5477bb;background:#edf3ff}.diagnostic-notes{font-size:10px;color:var(--muted);line-height:1.7;margin-top:18px;padding-left:18px}
+
+
+/* Actions de rapport et suppression explicite d'un projet */
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: 16px 0;
+}
+.danger-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 9px;
+  background: transparent;
+  color: #b45353;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease;
+}
+.danger-icon-button:hover {
+  background: rgba(185, 65, 65, .09);
+  border-color: rgba(185, 65, 65, .35);
+}
+@media (max-width: 640px) {
+  .report-actions .secondary-button { flex: 1 1 100%; justify-content: center; }
+  .project-row { flex-wrap: wrap; }
+  .project-info { min-width: 0; flex: 1 1 calc(100% - 55px); }
+}
