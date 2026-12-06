@@ -1,136 +1,147 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  Activity, Bot, ChevronRight, CircleCheck, FolderGit2, Gauge,
-  LayoutDashboard, Moon, Plus, Radar, Settings, ShieldCheck, Sun,
+  Activity, AlertTriangle, ArrowUpRight, Bot, Check, ChevronRight, CircleCheck,
+  Clock3, Code2, Command, Cpu, FolderGit2, Globe2, LayoutDashboard, Moon,
+  Plus, Radar, RefreshCw, Search, Settings, Shield, ShieldCheck, SlidersHorizontal,
+  Sun, X, Zap
 } from "lucide-react";
 
-type Health = { status: string; database: string; version: string };
+type Page = "overview" | "projects" | "monitoring" | "activity" | "agent" | "settings";
+type Theme = "system" | "light" | "dark";
 type Project = { id: string; name: string; path: string; repository_url?: string | null };
-type ScanReport = {
-  root: string; scanned_at: string; file_count: number; directory_count: number;
-  extension_counts: Record<string, number>; technologies: string[]; files: string[];
-  listed_file_count: number; truncated: boolean; read_only: boolean;
+type Health = { status: string; database: string; version: string };
+type ScanReport = { root: string; scanned_at: string; file_count: number; directory_count: number; extension_counts: Record<string, number>; technologies: string[]; files: string[]; listed_file_count: number; truncated: boolean; read_only: boolean };
+type EventItem = { id: number; title: string; detail: string; time: string; kind: "success" | "info" | "warning" };
+
+const navigation: { id: Page; label: string; icon: typeof LayoutDashboard; group: string }[] = [
+  { id: "overview", label: "Vue d'ensemble", icon: LayoutDashboard, group: "ESPACE DE TRAVAIL" },
+  { id: "projects", label: "Projets", icon: FolderGit2, group: "ESPACE DE TRAVAIL" },
+  { id: "monitoring", label: "Surveillance", icon: Radar, group: "ESPACE DE TRAVAIL" },
+  { id: "activity", label: "Journal d'activité", icon: Activity, group: "ESPACE DE TRAVAIL" },
+  { id: "agent", label: "Agent IA", icon: Bot, group: "SENTINEL" },
+  { id: "settings", label: "Paramètres", icon: Settings, group: "SENTINEL" },
+];
+const copy: Record<Page, { eyebrow: string; title: string; description: string }> = {
+  overview: { eyebrow: "CENTRE DE CONTRÔLE", title: "Vue d'ensemble", description: "Gardez une vue claire sur l'état de vos projets." },
+  projects: { eyebrow: "ESPACE DE TRAVAIL", title: "Mes projets", description: "Centralisez les dossiers que Sentinel doit connaître." },
+  monitoring: { eyebrow: "OBSERVABILITÉ", title: "Surveillance", description: "Préparez les contrôles et les vérifications de vos projets." },
+  activity: { eyebrow: "TRAÇABILITÉ", title: "Journal d'activité", description: "Retrouvez les opérations effectuées pendant cette session." },
+  agent: { eyebrow: "AUTOMATISATION", title: "Agent Sentinel", description: "Définissez le niveau d'autonomie souhaité pour vos projets." },
+  settings: { eyebrow: "CONFIGURATION", title: "Paramètres", description: "Personnalisez votre environnement Sentinel." },
 };
 
 export default function App() {
-  const [theme, setTheme] = useState<"system" | "light" | "dark">("system");
+  const [page, setPage] = useState<Page>("overview");
+  const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem("sentinel-theme") as Theme) || "system");
+  const [autonomy, setAutonomy] = useState(() => localStorage.getItem("sentinel-autonomy") || "approval");
   const [health, setHealth] = useState<Health | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
   const [name, setName] = useState("");
   const [path, setPath] = useState("");
+  const [repositoryUrl, setRepositoryUrl] = useState("");
   const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
   const [scanReport, setScanReport] = useState<ScanReport | null>(null);
   const [scanningId, setScanningId] = useState<string | null>(null);
   const [scanError, setScanError] = useState("");
+  const [events, setEvents] = useState<EventItem[]>([]);
+  const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
+  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem("sentinel-theme", theme); }, [theme]);
+  useEffect(() => { localStorage.setItem("sentinel-autonomy", autonomy); }, [autonomy]);
 
   async function refresh() {
+    setLoading(true);
     try {
       const [h, p] = await Promise.all([
-        fetch("/api/health").then((r) => r.json()),
-        fetch("/api/projects").then((r) => r.json()),
+        fetch("/api/health").then(r => { if (!r.ok) throw new Error("API indisponible"); return r.json(); }),
+        fetch("/api/projects").then(r => { if (!r.ok) throw new Error("Projets indisponibles"); return r.json(); }),
       ]);
-      setHealth(h);
-      setProjects(p);
-    } catch {
-      setHealth(null);
-    }
+      setHealth(h); setProjects(p); setLastRefresh(new Date());
+    } catch { setHealth(null); }
+    finally { setLoading(false); }
   }
-
   useEffect(() => { void refresh(); }, []);
-
+  function log(title: string, detail: string, kind: EventItem["kind"]) {
+    setEvents(prev => [{ id: Date.now(), title, detail, time: new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }), kind }, ...prev]);
+  }
   async function scanProject(project: Project) {
-    setScanningId(project.id);
-    setScanError("");
-    setScanReport(null);
+    setScanningId(project.id); setScanError(""); setScanReport(null);
     try {
       const response = await fetch(`/api/projects/${project.id}/scan`, { method: "POST" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "L'analyse a échoué.");
-      setScanReport(data as ScanReport);
+      setScanReport(data as ScanReport); log("Analyse terminée", `${project.name} · ${data.file_count} fichiers inspectés`, "success");
+      setPage("projects");
     } catch (e) {
-      setScanError(e instanceof Error ? e.message : "Erreur inconnue pendant l'analyse.");
-    } finally {
-      setScanningId(null);
-    }
+      const message = e instanceof Error ? e.message : "Erreur inconnue";
+      setScanError(message); log("Échec de l'analyse", `${project.name} · ${message}`, "warning");
+    } finally { setScanningId(null); }
   }
-
   async function addProject(event: React.FormEvent) {
-    event.preventDefault();
-    setError("");
+    event.preventDefault(); setError("");
     try {
-      const response = await fetch("/api/projects", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, path }),
-      });
-      if (!response.ok) throw new Error("Impossible d'ajouter ce projet.");
-      setName("");
-      setPath("");
-      setShowAdd(false);
-      await refresh();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Erreur inconnue");
-    }
+      const response = await fetch("/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, path, repository_url: repositoryUrl || null }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Impossible d'ajouter ce projet.");
+      setName(""); setPath(""); setRepositoryUrl(""); setShowAdd(false);
+      log("Projet ajouté", data.name, "success"); await refresh(); setPage("projects");
+    } catch (e) { setError(e instanceof Error ? e.message : "Erreur inconnue"); }
   }
+  const filtered = useMemo(() => projects.filter(p => `${p.name} ${p.path}`.toLowerCase().includes(search.toLowerCase())), [projects, search]);
+  const current = copy[page];
 
-  return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand"><div className="brand-mark"><ShieldCheck size={22} /></div><div><strong>Sentinel</strong><small>PROJECT GUARDIAN</small></div></div>
-        <div className="workspace-label">ESPACE DE TRAVAIL</div>
-        <nav>
-          <a className="nav-item active"><LayoutDashboard size={18} /> Vue d'ensemble</a>
-          <a className="nav-item"><FolderGit2 size={18} /> Projets <span className="nav-count">{projects.length}</span></a>
-          <a className="nav-item"><Radar size={18} /> Surveillance</a>
-          <a className="nav-item"><Activity size={18} /> Activité</a>
-          <a className="nav-item"><Bot size={18} /> Agent IA</a>
-        </nav>
-        <div className="sidebar-bottom">
-          <a className="nav-item"><Settings size={18} /> Paramètres</a>
-          <div className="local-card"><span className="status-dot" /> <div><strong>Instance locale</strong><small>Vos données restent ici</small></div></div>
-          <small className="version">SENTINEL v0.1.0 · PHASE 1</small>
-        </div>
-      </aside>
+  return <div className="app-shell">
+    <aside className="sidebar">
+      <button className="brand" onClick={() => setPage("overview")} aria-label="Sentinel accueil"><span className="brand-mark"><ShieldCheck size={21}/></span><span className="brand-copy"><strong>Sentinel</strong><small>PROJECT GUARDIAN</small></span></button>
+      {["ESPACE DE TRAVAIL", "SENTINEL"].map(group => <div className="nav-section" key={group}><div className="nav-label">{group}</div>{navigation.filter(n => n.group === group).map(item => { const Icon = item.icon; return <button key={item.id} className={`nav-item ${page === item.id ? "active" : ""}`} onClick={() => setPage(item.id)}><Icon size={17}/><span>{item.label}</span>{item.id === "projects" && <em>{projects.length}</em>}</button>; })}</div>)}
+      <div className="sidebar-bottom"><div className="local-card"><span className="pulse-dot"/><div><strong>Instance locale</strong><small>{health ? "Connectée · données locales" : "En attente de connexion"}</small></div></div><div className="sidebar-foot"><Shield size={12}/> SENTINEL <span>v0.1.0</span></div></div>
+    </aside>
+    <main className="main">
+      <header className="topbar"><div className="crumb"><span>Sentinel</span><ChevronRight size={13}/><strong>{current.title}</strong></div><div className="top-actions"><span className={`connection ${health ? "online" : "offline"}`}><i/>{health ? "API connectée" : "API hors ligne"}</span><button className="icon-button" title="Actualiser" onClick={() => void refresh()}><RefreshCw size={16}/></button><button className="icon-button" title="Changer le thème" onClick={() => setTheme(theme === "dark" ? "light" : theme === "light" ? "system" : "dark")}>{theme === "light" ? <Sun size={16}/> : <Moon size={16}/>}</button></div></header>
+      <div className="page-wrap">
+        <section className="page-heading"><div><div className="eyebrow">{current.eyebrow}</div><h1>{current.title}</h1><p>{current.description}</p></div>{(page === "overview" || page === "projects") && <button className="primary-button" onClick={() => setShowAdd(true)}><Plus size={16}/> Nouveau projet</button>}</section>
 
-      <main className="main">
-        <header className="topbar"><div><span className="breadcrumb">Espace de travail</span><ChevronRight size={14}/><strong>Vue d'ensemble</strong></div><div className="top-actions"><span className={`connection ${health ? "online" : "offline"}`}><i />{health ? "API connectée" : "API hors ligne"}</span><button className="icon-button" title="Changer le thème" onClick={() => setTheme(theme === "dark" ? "light" : theme === "light" ? "system" : "dark")}>{theme === "light" ? <Sun size={17}/> : <Moon size={17}/>}</button></div></header>
+        {page === "overview" && <>
+          <section className="welcome-strip"><div className="welcome-icon"><ShieldCheck size={21}/></div><div><strong>Votre espace de travail est prêt.</strong><p>Ajoutez vos projets, lancez une première analyse et gardez le contrôle sur chaque action.</p></div><span className="welcome-version">BUILD 0.1.0</span></section>
+          <section className="stats-grid"><Stat icon={<FolderGit2 size={18}/>} tone="violet" label="Projets enregistrés" value={String(projects.length)} foot="Dossiers connus de Sentinel"/><Stat icon={<CircleCheck size={18}/>} tone="green" label="Services opérationnels" value={health?.database === "ok" ? "1 / 1" : "0 / 1"} foot="API et base de données"/><Stat icon={<Radar size={18}/>} tone="orange" label="Analyses effectuées" value={String(events.filter(e => e.title === "Analyse terminée").length)} foot="Depuis cette session"/><Stat icon={<Cpu size={18}/>} tone="blue" label="Moteur Sentinel" value={health ? "Prêt" : "Arrêté"} foot={health ? `API v${health.version}` : "Démarrez le backend local"}/></section>
+          <section className="dashboard-grid"><div className="panel"><PanelTitle title="Projets récents" subtitle="Vos espaces de travail" action={<button className="link-button" onClick={() => setPage("projects")}>Tous les projets <ArrowUpRight size={14}/></button>}/>{projects.length === 0 ? <Empty icon={<FolderGit2 size={22}/>} title="Aucun projet pour le moment" text="Ajoutez un dossier local pour commencer à utiliser Sentinel." action={<button className="secondary-button" onClick={() => setShowAdd(true)}><Plus size={15}/> Ajouter un projet</button>}/> : <div className="project-list">{projects.slice(0,4).map(p => <ProjectRow key={p.id} project={p} scanning={scanningId === p.id} onScan={() => void scanProject(p)}/>)}</div>}</div>
+          <div className="panel"><PanelTitle title="État du système" subtitle="Composants de base"/><SystemRow label="API Sentinel" value={health ? "Connectée" : "Indisponible"} state={health ? "ok" : "warn"}/><SystemRow label="Base SQLite" value={health?.database === "ok" ? "Opérationnelle" : "Inconnue"} state={health?.database === "ok" ? "ok" : "warn"}/><SystemRow label="Scanner de projets" value="Disponible" state="ok"/><SystemRow label="Surveillance continue" value="Non activée" state="idle"/><SystemRow label="Agent IA" value="Non configuré" state="idle"/><div className="info-note"><ShieldCheck size={16}/><span>Sentinel n'effectue aucune modification automatique à ce stade.</span></div></div></section>
+          <section className="panel activity-preview"><PanelTitle title="Activité récente" subtitle="Les dernières opérations de cette session" action={<button className="link-button" onClick={() => setPage("activity")}>Ouvrir le journal <ArrowUpRight size={14}/></button>}/>{events.length ? <EventList events={events.slice(0,4)}/> : <div className="quiet-empty"><Activity size={18}/><span>Aucune activité enregistrée. Vos actions apparaîtront ici.</span></div>}</section>
+        </>}
 
-        <section className="page-heading"><div><div className="eyebrow">CENTRE DE CONTRÔLE</div><h1>Vue d'ensemble</h1><p>Surveillez et maintenez vos projets depuis un seul endroit.</p></div><button className="primary-button" onClick={() => setShowAdd(true)}><Plus size={17}/> Ajouter un projet</button></section>
-
-        <section className="stats-grid">
-          <article className="stat-card"><div className="stat-icon purple"><FolderGit2 size={19}/></div><span>Projets enregistrés</span><strong>{projects.length}</strong><small>Dans cette instance</small></article>
-          <article className="stat-card"><div className="stat-icon green"><CircleCheck size={19}/></div><span>Services opérationnels</span><strong>—</strong><small>Surveillance à venir</small></article>
-          <article className="stat-card"><div className="stat-icon amber"><Radar size={19}/></div><span>Anomalies détectées</span><strong>—</strong><small>Module non activé</small></article>
-          <article className="stat-card"><div className="stat-icon blue"><Gauge size={19}/></div><span>État du moteur</span><strong className="engine-state">{health ? "Prêt" : "Arrêté"}</strong><small>{health ? `API v${health.version}` : "Démarrez le backend"}</small></article>
-        </section>
-
-        <section className="content-grid">
-          <article className="panel projects-panel"><div className="panel-heading"><div><h2>Mes projets</h2><p>Projets enregistrés dans Sentinel</p></div><button className="text-button" onClick={() => setShowAdd(true)}>Ajouter <Plus size={15}/></button></div>
-            {projects.length === 0 ? <div className="empty-state"><div className="empty-icon"><FolderGit2 size={25}/></div><strong>Pas encore de projet</strong><p>Ajoutez un dépôt ou un dossier local pour commencer.</p><button className="secondary-button" onClick={() => setShowAdd(true)}><Plus size={16}/> Ajouter mon premier projet</button></div> :
-              <div className="project-list">{projects.map((p) => <div className="project-row" key={p.id}><div className="project-avatar"><FolderGit2 size={18}/></div><div className="project-info"><strong>{p.name}</strong><small>{p.path}</small></div><button className="secondary-button scan-button" onClick={() => void scanProject(p)} disabled={scanningId !== null}>{scanningId === p.id ? "Analyse…" : "Analyser"}</button><span className="pill neutral">Enregistré</span></div>)}</div>}
-          </article>
-          <article className="panel status-panel"><div className="panel-heading"><div><h2>État du système</h2><p>Composants de base</p></div></div><div className="system-row"><span><span className={`mini-dot ${health ? "ok" : "bad"}`}/> API Sentinel</span><strong>{health ? "Connectée" : "Indisponible"}</strong></div><div className="system-row"><span><span className={`mini-dot ${health?.database === "ok" ? "ok" : "bad"}`}/> Base SQLite</span><strong>{health?.database === "ok" ? "Opérationnelle" : "Inconnue"}</strong></div><div className="system-row"><span><span className="mini-dot muted"/> Moteur de surveillance</span><strong className="muted-text">À venir</strong></div><div className="system-row"><span><span className="mini-dot muted"/> Agent IA</span><strong className="muted-text">À venir</strong></div><div className="notice"><ShieldCheck size={17}/><span>Les fonctions d'exécution autonome ne sont pas encore activées.</span></div></article>
-        </section>
-        {(scanReport || scanError) && <section className="panel scan-panel">
-          <div className="panel-heading"><div><h2>Rapport d'analyse</h2><p>{scanReport ? scanReport.root : "Analyse impossible"}</p></div><span className="pill neutral">Lecture seule</span></div>
-          {scanError ? <p className="form-error">{scanError}</p> : scanReport && <>
-            <div className="scan-summary"><div><strong>{scanReport.file_count}</strong><small>Fichiers inspectés</small></div><div><strong>{scanReport.directory_count}</strong><small>Dossiers parcourus</small></div><div><strong>{scanReport.technologies.length}</strong><small>Technologies repérées</small></div></div>
-            <h3>Technologies détectées</h3><div className="tag-list">{scanReport.technologies.length ? scanReport.technologies.map((tech) => <span className="pill neutral" key={tech}>{tech}</span>) : <span className="muted-text">Aucune technologie reconnue automatiquement.</span>}</div>
-            <h3>Extensions principales</h3><div className="tag-list">{Object.entries(scanReport.extension_counts).map(([ext, count]) => <span className="pill neutral" key={ext}>{ext} · {count}</span>)}</div>
-            <h3>Fichiers (aperçu)</h3><ul className="file-preview">{scanReport.files.slice(0, 40).map((file) => <li key={file}>{file}</li>)}</ul>
-            {scanReport.truncated && <p className="muted-text">Aperçu limité : certains fichiers ne sont pas affichés.</p>}
-            <small className="muted-text">Analyse structurelle uniquement : Sentinel n'a modifié aucun fichier et n'a pas lu le contenu des fichiers source.</small>
-          </>}
+        {page === "projects" && <section className="panel page-panel"><div className="toolbar"><div className="search-box"><Search size={16}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Rechercher un projet…"/></div><span className="result-count">{filtered.length} projet(s)</span></div>
+          {filtered.length ? <div className="project-list full-list">{filtered.map(p => <ProjectRow key={p.id} project={p} scanning={scanningId === p.id} onScan={() => void scanProject(p)}/>)}</div> : <Empty icon={<FolderGit2 size={23}/>} title={search ? "Aucun résultat" : "Votre espace est vide"} text={search ? "Essayez avec un autre nom ou chemin." : "Enregistrez un dossier local pour que Sentinel puisse en analyser la structure."} action={!search ? <button className="secondary-button" onClick={() => setShowAdd(true)}><Plus size={15}/> Ajouter mon premier projet</button> : undefined}/>}
+          {scanError && <div className="error-banner"><AlertTriangle size={16}/>{scanError}<button onClick={() => setScanError("")}><X size={14}/></button></div>}
+          {scanReport && <div className="scan-report"><div className="report-head"><div><div className="eyebrow">RÉSULTAT DU SCAN</div><h3>{scanReport.root}</h3></div><span className="read-only"><ShieldCheck size={13}/> Lecture seule</span></div><div className="scan-metrics"><Metric value={scanReport.file_count} label="Fichiers"/><Metric value={scanReport.directory_count} label="Dossiers"/><Metric value={scanReport.technologies.length} label="Technologies"/></div><h4>Technologies détectées</h4><div className="tag-list">{scanReport.technologies.length ? scanReport.technologies.map(t => <span className="tag" key={t}>{t}</span>) : <span className="muted">Aucune technologie reconnue.</span>}</div><h4>Extensions principales</h4><div className="tag-list">{Object.entries(scanReport.extension_counts).map(([ext,count]) => <span className="tag" key={ext}>{ext} <b>{count}</b></span>)}</div><details className="file-details"><summary>Consulter les fichiers analysés ({scanReport.listed_file_count})</summary><ul>{scanReport.files.slice(0,80).map(f => <li key={f}>{f}</li>)}</ul></details><p className="report-foot">Aucun fichier n'a été modifié. Le scan porte uniquement sur la structure du dossier.</p></div>}
         </section>}
-        <footer>Sentinel est distribué sous licence CC BY-NC-SA 4.0. <span>Phase 1 · Fondations</span></footer>
-      </main>
 
-      {showAdd && <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowAdd(false); }}><form className="modal" onSubmit={addProject}><div className="modal-title"><div><h2>Ajouter un projet</h2><p>Enregistrez un dossier local à surveiller plus tard.</p></div><button type="button" className="icon-button" onClick={() => setShowAdd(false)}>×</button></div><label>Nom du projet<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex. ALPÉLYS" required maxLength={120}/></label><label>Chemin local<input value={path} onChange={(e) => setPath(e.target.value)} placeholder="Ex. D:\Projets\ALPELYS" required/></label>{error && <p className="form-error">{error}</p>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowAdd(false)}>Annuler</button><button className="primary-button" type="submit">Enregistrer le projet</button></div></form></div>}
-    </div>
-  );
+        {page === "monitoring" && <div className="feature-grid"><div className="panel feature-hero"><div className="feature-icon orange"><Radar size={22}/></div><div className="eyebrow">MODULE EN PRÉPARATION</div><h2>Surveillance des projets</h2><p>La surveillance continue permettra de vérifier périodiquement les URL, services, dépendances et ressources de vos projets.</p><div className="feature-status"><span className="status-ring"/> Pas encore activée</div></div><div className="panel"><PanelTitle title="Contrôles prévus" subtitle="Les prochaines briques du module"/><FeatureRow icon={<Globe2 size={17}/>} title="Disponibilité HTTP" text="Vérifier que les sites et API répondent."/><FeatureRow icon={<Zap size={17}/>} title="Liens et ressources" text="Repérer les URL cassées ou obsolètes."/><FeatureRow icon={<Code2 size={17}/>} title="Dépendances" text="Identifier les versions à surveiller."/><FeatureRow icon={<Clock3 size={17}/>} title="Planification" text="Définir une fréquence de contrôle."/></div></div>}
+
+        {page === "activity" && <section className="panel page-panel"><PanelTitle title="Historique de session" subtitle="Les actions enregistrées depuis l'ouverture de Sentinel" action={<span className="result-count">{events.length} événement(s)</span>}/>{events.length ? <EventList events={events}/> : <Empty icon={<Activity size={23}/>} title="Le journal est encore vide" text="Ajoutez un projet ou lancez une analyse pour voir apparaître les premières opérations."/>}</section>}
+
+        {page === "agent" && <div className="agent-layout"><section className="panel agent-main"><div className="agent-badge"><Bot size={23}/><span>AGENT SENTINEL</span><em>APERÇU</em></div><h2>Un agent qui travaille<br/>sous votre contrôle.</h2><p>À terme, Sentinel pourra analyser les problèmes, proposer des corrections, exécuter des tests et préparer des changements. Vous gardez la maîtrise des décisions.</p><div className="agent-steps"><div><span>01</span><strong>Observer</strong><small>Comprendre l'état du projet</small></div><ChevronRight size={15}/><div><span>02</span><strong>Proposer</strong><small>Présenter une solution</small></div><ChevronRight size={15}/><div><span>03</span><strong>Vérifier</strong><small>Tester avant validation</small></div></div><div className="info-note"><ShieldCheck size={16}/><span>Aucun modèle IA n'est actuellement connecté. Cette page présente les réglages et le fonctionnement prévu.</span></div></section>
+          <section className="panel"><PanelTitle title="Niveau d'autonomie" subtitle="Préférence locale pour les futurs modules"/><div className="autonomy-options"><AutonomyOption value="manual" current={autonomy} onChange={setAutonomy} title="Manuel" desc="Sentinel observe. Tu déclenches chaque opération."/><AutonomyOption value="approval" current={autonomy} onChange={setAutonomy} title="Avec validation" desc="Sentinel prépare les actions et attend ton accord." recommended/><AutonomyOption value="auto" current={autonomy} onChange={setAutonomy} title="Autonome" desc="Autoriser les actions explicitement configurées."/></div><p className="setting-foot">Ce choix est enregistré sur cet appareil. Il ne déclenche aucune action automatique dans cette version.</p></section></div>}
+
+        {page === "settings" && <div className="settings-layout"><section className="panel"><PanelTitle title="Apparence" subtitle="Adaptez Sentinel à votre environnement"/><div className="setting-row"><div><strong>Thème de l'interface</strong><small>Choisissez l'apparence de l'application.</small></div><div className="theme-options"><button className={theme === "system" ? "selected" : ""} onClick={() => setTheme("system")}><Command size={15}/> Système</button><button className={theme === "light" ? "selected" : ""} onClick={() => setTheme("light")}><Sun size={15}/> Clair</button><button className={theme === "dark" ? "selected" : ""} onClick={() => setTheme("dark")}><Moon size={15}/> Sombre</button></div></div></section>
+          <section className="panel"><PanelTitle title="Connexion locale" subtitle="État des services Sentinel"/><SystemRow label="API" value={health ? "Connectée" : "Hors ligne"} state={health ? "ok" : "warn"}/><SystemRow label="Base de données" value={health?.database === "ok" ? "SQLite opérationnelle" : "Non vérifiée"} state={health?.database === "ok" ? "ok" : "warn"}/><div className="setting-row"><div><strong>Dernière vérification</strong><small>{lastRefresh ? lastRefresh.toLocaleString("fr-FR") : "Aucune vérification"}</small></div><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={14}/> Vérifier</button></div></section>
+          <section className="panel"><PanelTitle title="Confidentialité et sécurité" subtitle="Principes de fonctionnement"/><FeatureRow icon={<ShieldCheck size={17}/>} title="Local-first" text="Les données des projets sont conservées dans la base locale."/><FeatureRow icon={<Shield size={17}/>} title="Analyse en lecture seule" text="Le scanner actuel inspecte la structure sans modifier les fichiers."/><FeatureRow icon={<SlidersHorizontal size={17}/>} title="Autonomie configurable" text="Les préférences sont enregistrées localement sur cet appareil."/></section>
+          <div className="settings-meta"><span>Sentinel v0.1.0</span><span>Licence CC BY-NC-SA 4.0</span><a href="https://github.com/Noctrya72/Sentinel" target="_blank" rel="noreferrer">Dépôt GitHub <ArrowUpRight size={12}/></a></div></div>}
+        <footer className="app-footer"><span>Sentinel <b>·</b> Local-first project guardian</span><span>{loading ? "Connexion aux services…" : health ? "Services de base joignables" : "En attente du backend local"}</span></footer>
+      </div>
+    </main>
+    {showAdd && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setShowAdd(false); }}><form className="modal" onSubmit={addProject}><div className="modal-title"><div><div className="eyebrow">ESPACE DE TRAVAIL</div><h2>Ajouter un projet</h2><p>Enregistrez un dossier local dans Sentinel.</p></div><button type="button" className="icon-button" onClick={() => setShowAdd(false)}><X size={17}/></button></div><label>Nom du projet<input value={name} onChange={e => setName(e.target.value)} placeholder="Ex. ALPÉLYS" required maxLength={120}/></label><label>Chemin du dossier local<input value={path} onChange={e => setPath(e.target.value)} placeholder="Ex. C:\\Projets\\ALPELYS" required/></label><label>Dépôt Git (facultatif)<input type="url" value={repositoryUrl} onChange={e => setRepositoryUrl(e.target.value)} placeholder="https://github.com/…"/></label>{error && <p className="form-error">{error}</p>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowAdd(false)}>Annuler</button><button className="primary-button" type="submit"><Plus size={15}/> Enregistrer le projet</button></div></form></div>}
+  </div>;
 }
+
+function Stat({ icon, tone, label, value, foot }: { icon: React.ReactNode; tone: string; label: string; value: string; foot: string }) { return <article className="stat-card"><div className={`stat-icon ${tone}`}>{icon}</div><span>{label}</span><strong>{value}</strong><small>{foot}</small></article>; }
+function PanelTitle({ title, subtitle, action }: { title: string; subtitle: string; action?: React.ReactNode }) { return <div className="panel-heading"><div><h2>{title}</h2><p>{subtitle}</p></div>{action}</div>; }
+function Empty({ icon, title, text, action }: { icon: React.ReactNode; title: string; text: string; action?: React.ReactNode }) { return <div className="empty-state"><div className="empty-icon">{icon}</div><strong>{title}</strong><p>{text}</p>{action}</div>; }
+function ProjectRow({ project, scanning, onScan }: { project: Project; scanning: boolean; onScan: () => void }) { return <div className="project-row"><div className="project-avatar"><FolderGit2 size={17}/></div><div className="project-info"><strong>{project.name}</strong><small>{project.path}</small></div>{project.repository_url && <a className="repo-link" href={project.repository_url} target="_blank" rel="noreferrer" title="Ouvrir le dépôt Git"><Globe2 size={14}/></a>}<button className="secondary-button scan-button" onClick={onScan} disabled={scanning}>{scanning ? <><RefreshCw size={13} className="spin"/> Analyse…</> : <><Radar size={13}/> Analyser</>}</button></div>; }
+function SystemRow({ label, value, state }: { label: string; value: string; state: "ok" | "warn" | "idle" }) { return <div className="system-row"><span><i className={`mini-dot ${state}`}/>{label}</span><strong className={state === "idle" ? "muted" : ""}>{value}</strong></div>; }
+function EventList({ events }: { events: EventItem[] }) { return <div className="event-list">{events.map(event => <div className="event-row" key={event.id}><span className={`event-icon ${event.kind}`}>{event.kind === "success" ? <Check size={14}/> : event.kind === "warning" ? <AlertTriangle size={14}/> : <Activity size={14}/>}</span><div><strong>{event.title}</strong><small>{event.detail}</small></div><time>{event.time}</time></div>)}</div>; }
+function Metric({ value, label }: { value: number; label: string }) { return <div className="metric"><strong>{value}</strong><span>{label}</span></div>; }
+function FeatureRow({ icon, title, text }: { icon: React.ReactNode; title: string; text: string }) { return <div className="feature-row"><span>{icon}</span><div><strong>{title}</strong><small>{text}</small></div></div>; }
+function AutonomyOption({ value, current, onChange, title, desc, recommended }: { value: string; current: string; onChange: (v: string) => void; title: string; desc: string; recommended?: boolean }) { return <button type="button" className={`autonomy-option ${current === value ? "chosen" : ""}`} onClick={() => onChange(value)}><span className="radio-dot"/><span className="autonomy-copy"><strong>{title}{recommended && <em>RECOMMANDÉ</em>}</strong><small>{desc}</small></span>{current === value && <Check size={16} className="chosen-check"/>}</button>; }
