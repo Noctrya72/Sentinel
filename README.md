@@ -82,10 +82,11 @@ sentinel/
 - `POST /api/projects` — register a project
 - `GET /api/projects/{project_id}` — project details
 - `POST /api/projects/{project_id}/scan` — read-only structure scan (skips dependency/build folders; does not modify project files)
+- `POST /api/projects/{project_id}/diagnostics` — bounded local static diagnostics (configuration syntax, dependency specifications, selected code markers and URL syntax; no network checks)
 
 ## Current scanner
 
-The first scanner inventories file names, directory counts, extensions, and a few technology markers. It skips common generated/dependency directories (such as `.git`, `.venv`, and `node_modules`), does not follow symlinks, and does not read source-code contents. It is an initial structural inventory, not a vulnerability or quality audit.
+The first scanner inventories file names, directory counts, extensions, and a few technology markers. It skips common generated/dependency directories (such as `.git`, `.venv`, and `node_modules`), does not follow symlinks, and does not read source-code contents. It is an initial structural inventory, not a vulnerability or quality audit. The diagnostic engine performs bounded local checks only; it does not fetch external URLs, query package registries, or modify project files.
 
 ## Security status
 

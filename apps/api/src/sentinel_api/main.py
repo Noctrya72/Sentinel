@@ -10,6 +10,7 @@ from sentinel_api.database import Base, engine, get_db
 from sentinel_api.models import Project
 from sentinel_api.schemas import ProjectCreate, ProjectRead
 from sentinel_api.scanner import scan_project
+from sentinel_api.diagnostics.engine import diagnose_project
 
 
 @asynccontextmanager
@@ -76,3 +77,20 @@ def scan_registered_project(project_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail=str(exc))
     except OSError:
         raise HTTPException(status_code=500, detail="Impossible de lire la structure du projet.")
+
+
+@app.post("/api/projects/{project_id}/diagnostics")
+def diagnose_registered_project(project_id: str, db: Session = Depends(get_db)):
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    try:
+        return diagnose_project(project.path)
+    except FileNotFoundError:
+        raise HTTPException(status_code=400, detail="Le dossier du projet est introuvable.")
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="Accès refusé au dossier du projet.")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except OSError:
+        raise HTTPException(status_code=500, detail="Impossible de lire les fichiers du projet.")

@@ -6,16 +6,19 @@ import {
   Sun, X, Zap
 } from "lucide-react";
 
-type Page = "overview" | "projects" | "monitoring" | "activity" | "agent" | "settings";
+type Page = "overview" | "projects" | "diagnostics" | "monitoring" | "activity" | "agent" | "settings";
 type Theme = "system" | "light" | "dark";
 type Project = { id: string; name: string; path: string; repository_url?: string | null };
 type Health = { status: string; database: string; version: string };
 type ScanReport = { root: string; scanned_at: string; file_count: number; directory_count: number; extension_counts: Record<string, number>; technologies: string[]; files: string[]; listed_file_count: number; truncated: boolean; read_only: boolean };
+type DiagnosticFinding = { code: string; severity: string; title: string; message: string; file?: string | null; line?: number | null; evidence?: string | null; recommendation?: string | null };
+type DiagnosticReport = { root: string; diagnosed_at: string; files_inspected: number; truncated: boolean; read_only: boolean; network_checks_performed: boolean; external_urls_found: number; findings_count: number; severity_counts: Record<string, number>; findings: DiagnosticFinding[]; notes: string[] };
 type EventItem = { id: number; title: string; detail: string; time: string; kind: "success" | "info" | "warning" };
 
 const navigation: { id: Page; label: string; icon: typeof LayoutDashboard; group: string }[] = [
   { id: "overview", label: "Vue d'ensemble", icon: LayoutDashboard, group: "ESPACE DE TRAVAIL" },
   { id: "projects", label: "Projets", icon: FolderGit2, group: "ESPACE DE TRAVAIL" },
+  { id: "diagnostics", label: "Diagnostics", icon: AlertTriangle, group: "ESPACE DE TRAVAIL" },
   { id: "monitoring", label: "Surveillance", icon: Radar, group: "ESPACE DE TRAVAIL" },
   { id: "activity", label: "Journal d'activité", icon: Activity, group: "ESPACE DE TRAVAIL" },
   { id: "agent", label: "Agent IA", icon: Bot, group: "SENTINEL" },
@@ -24,6 +27,7 @@ const navigation: { id: Page; label: string; icon: typeof LayoutDashboard; group
 const copy: Record<Page, { eyebrow: string; title: string; description: string }> = {
   overview: { eyebrow: "CENTRE DE CONTRÔLE", title: "Vue d'ensemble", description: "Gardez une vue claire sur l'état de vos projets." },
   projects: { eyebrow: "ESPACE DE TRAVAIL", title: "Mes projets", description: "Centralisez les dossiers que Sentinel doit connaître." },
+  diagnostics: { eyebrow: "ANALYSE STATIQUE", title: "Diagnostics", description: "Détectez des anomalies locales sans modifier vos fichiers." },
   monitoring: { eyebrow: "OBSERVABILITÉ", title: "Surveillance", description: "Préparez les contrôles et les vérifications de vos projets." },
   activity: { eyebrow: "TRAÇABILITÉ", title: "Journal d'activité", description: "Retrouvez les opérations effectuées pendant cette session." },
   agent: { eyebrow: "AUTOMATISATION", title: "Agent Sentinel", description: "Définissez le niveau d'autonomie souhaité pour vos projets." },
@@ -44,6 +48,9 @@ export default function App() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [scanReport, setScanReport] = useState<ScanReport | null>(null);
+  const [diagnosticReport, setDiagnosticReport] = useState<DiagnosticReport | null>(null);
+  const [diagnosingId, setDiagnosingId] = useState<string | null>(null);
+  const [diagnosticError, setDiagnosticError] = useState("");
   const [scanningId, setScanningId] = useState<string | null>(null);
   const [scanError, setScanError] = useState("");
   const [events, setEvents] = useState<EventItem[]>([]);
@@ -79,6 +86,20 @@ export default function App() {
       const message = e instanceof Error ? e.message : "Erreur inconnue";
       setScanError(message); log("Échec de l'analyse", `${project.name} · ${message}`, "warning");
     } finally { setScanningId(null); }
+  }
+  async function diagnoseProject(project: Project) {
+    setDiagnosingId(project.id); setDiagnosticError(""); setDiagnosticReport(null);
+    try {
+      const response = await fetch(`/api/projects/${project.id}/diagnostics`, { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Le diagnostic a échoué.");
+      setDiagnosticReport(data as DiagnosticReport);
+      log("Diagnostic terminé", `${project.name} · ${data.findings_count} constat(s)`, data.findings_count ? "info" : "success");
+      setPage("diagnostics");
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Erreur inconnue";
+      setDiagnosticError(message); log("Échec du diagnostic", `${project.name} · ${message}`, "warning");
+    } finally { setDiagnosingId(null); }
   }
   async function addProject(event: React.FormEvent) {
     event.preventDefault(); setError("");
@@ -116,6 +137,14 @@ export default function App() {
           {filtered.length ? <div className="project-list full-list">{filtered.map(p => <ProjectRow key={p.id} project={p} scanning={scanningId === p.id} onScan={() => void scanProject(p)}/>)}</div> : <Empty icon={<FolderGit2 size={23}/>} title={search ? "Aucun résultat" : "Votre espace est vide"} text={search ? "Essayez avec un autre nom ou chemin." : "Enregistrez un dossier local pour que Sentinel puisse en analyser la structure."} action={!search ? <button className="secondary-button" onClick={() => setShowAdd(true)}><Plus size={15}/> Ajouter mon premier projet</button> : undefined}/>}
           {scanError && <div className="error-banner"><AlertTriangle size={16}/>{scanError}<button onClick={() => setScanError("")}><X size={14}/></button></div>}
           {scanReport && <div className="scan-report"><div className="report-head"><div><div className="eyebrow">RÉSULTAT DU SCAN</div><h3>{scanReport.root}</h3></div><span className="read-only"><ShieldCheck size={13}/> Lecture seule</span></div><div className="scan-metrics"><Metric value={scanReport.file_count} label="Fichiers"/><Metric value={scanReport.directory_count} label="Dossiers"/><Metric value={scanReport.technologies.length} label="Technologies"/></div><h4>Technologies détectées</h4><div className="tag-list">{scanReport.technologies.length ? scanReport.technologies.map(t => <span className="tag" key={t}>{t}</span>) : <span className="muted">Aucune technologie reconnue.</span>}</div><h4>Extensions principales</h4><div className="tag-list">{Object.entries(scanReport.extension_counts).map(([ext,count]) => <span className="tag" key={ext}>{ext} <b>{count}</b></span>)}</div><details className="file-details"><summary>Consulter les fichiers analysés ({scanReport.listed_file_count})</summary><ul>{scanReport.files.slice(0,80).map(f => <li key={f}>{f}</li>)}</ul></details><p className="report-foot">Aucun fichier n'a été modifié. Le scan porte uniquement sur la structure du dossier.</p></div>}
+        </section>}
+
+        {page === "diagnostics" && <section className="panel page-panel">
+          <PanelTitle title="Moteur de diagnostic" subtitle="Analyse statique locale · lecture seule"/>
+          <div className="notice"><ShieldCheck size={16}/><span>Aucun fichier n'est modifié. Aucun appel réseau n'est effectué et les versions ne sont pas comparées aux registres en ligne.</span></div>
+          <div className="project-list full-list">{projects.map(p => <div className="project-row" key={p.id}><div className="project-avatar"><FolderGit2 size={17}/></div><div className="project-info"><strong>{p.name}</strong><small>{p.path}</small></div><button className="primary-button" disabled={diagnosingId === p.id} onClick={() => void diagnoseProject(p)}><AlertTriangle size={14}/>{diagnosingId === p.id ? "Diagnostic…" : "Lancer le diagnostic"}</button></div>)}</div>
+          {diagnosticError && <div className="error-banner"><AlertTriangle size={16}/>{diagnosticError}<button onClick={() => setDiagnosticError("")}><X size={14}/></button></div>}
+          {diagnosticReport && <div className="scan-report"><div className="report-head"><div><div className="eyebrow">RAPPORT DE DIAGNOSTIC</div><h3>{diagnosticReport.root}</h3></div><span className="read-only"><ShieldCheck size={13}/> Lecture seule</span></div><div className="scan-metrics"><Metric value={diagnosticReport.files_inspected} label="Fichiers inspectés"/><Metric value={diagnosticReport.findings_count} label="Constats"/><Metric value={diagnosticReport.external_urls_found} label="URL repérées"/></div><div className="tag-list">{Object.entries(diagnosticReport.severity_counts).map(([level,count]) => <span className="tag" key={level}>{level} <b>{count}</b></span>)}</div>{diagnosticReport.findings.length ? <div className="diagnostic-findings">{diagnosticReport.findings.map((f,i) => <article className="finding-card" key={`${f.code}-${f.file}-${f.line}-${i}`}><div className="finding-top"><strong>{f.title}</strong><span className={`severity severity-${f.severity}`}>{f.severity}</span></div><p>{f.message}</p><small>{f.file || "Projet"}{f.line ? ` · ligne ${f.line}` : ""} · {f.code}</small>{f.evidence && <pre>{f.evidence}</pre>}{f.recommendation && <div className="finding-recommendation">Piste : {f.recommendation}</div>}</article>)}</div> : <div className="quiet-empty"><CircleCheck size={20}/><span>Aucun constat avec les règles actuelles.</span></div>}<ul className="diagnostic-notes">{diagnosticReport.notes.map((note,i) => <li key={i}>{note}</li>)}</ul></div>}
         </section>}
 
         {page === "monitoring" && <div className="feature-grid"><div className="panel feature-hero"><div className="feature-icon orange"><Radar size={22}/></div><div className="eyebrow">MODULE EN PRÉPARATION</div><h2>Surveillance des projets</h2><p>La surveillance continue permettra de vérifier périodiquement les URL, services, dépendances et ressources de vos projets.</p><div className="feature-status"><span className="status-ring"/> Pas encore activée</div></div><div className="panel"><PanelTitle title="Contrôles prévus" subtitle="Les prochaines briques du module"/><FeatureRow icon={<Globe2 size={17}/>} title="Disponibilité HTTP" text="Vérifier que les sites et API répondent."/><FeatureRow icon={<Zap size={17}/>} title="Liens et ressources" text="Repérer les URL cassées ou obsolètes."/><FeatureRow icon={<Code2 size={17}/>} title="Dépendances" text="Identifier les versions à surveiller."/><FeatureRow icon={<Clock3 size={17}/>} title="Planification" text="Définir une fréquence de contrôle."/></div></div>}
