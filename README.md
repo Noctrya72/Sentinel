@@ -83,10 +83,16 @@ sentinel/
 - `GET /api/projects/{project_id}` — project details
 - `POST /api/projects/{project_id}/scan` — read-only structure scan (skips dependency/build folders; does not modify project files)
 - `POST /api/projects/{project_id}/diagnostics` — bounded local static diagnostics (configuration syntax, dependency specifications, selected code markers and URL syntax; no network checks)
+- `GET /api/projects/{project_id}/url-monitoring/files` — list compatible text files and their selection state (does not read file contents)
+- `PUT /api/projects/{project_id}/url-monitoring/files` — save the selected-file allowlist and extract URL occurrences from those files
+- `GET /api/projects/{project_id}/url-monitoring/urls` — list stored URL references with their source file and line
+- `POST /api/projects/{project_id}/url-monitoring/refresh` — re-read only selected files and refresh the URL inventory
 
 ## Current scanner
 
 The first scanner inventories file names, directory counts, extensions, and a few technology markers. It skips common generated/dependency directories (such as `.git`, `.venv`, and `node_modules`), does not follow symlinks, and does not read source-code contents. It is an initial structural inventory, not a vulnerability or quality audit. The diagnostic engine performs bounded local checks only; it does not fetch external URLs, query package registries, or modify project files.
+
+The first URL-monitoring increment is also read-only: the user selects compatible text files, Sentinel extracts absolute HTTP(S) URL occurrences and stores each URL with its relative file path and line number in SQLite. Only selected files are read, with a 1 MB per-file limit. `node_modules`, build output and other excluded folders are not traversed. The inventory can be manually refreshed after project files change. URL reachability checks and scheduled runs are not implemented in this increment.
 
 ## Security status
 

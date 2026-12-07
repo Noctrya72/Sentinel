@@ -14,6 +14,8 @@ type ScanReport = { root: string; scanned_at: string; file_count: number; direct
 type DiagnosticFinding = { code: string; severity: string; title: string; message: string; file?: string | null; line?: number | null; evidence?: string | null; recommendation?: string | null };
 type DiagnosticReport = { root: string; diagnosed_at: string; files_inspected: number; truncated: boolean; read_only: boolean; network_checks_performed: boolean; external_urls_found: number; findings_count: number; severity_counts: Record<string, number>; findings: DiagnosticFinding[]; notes: string[] };
 type EventItem = { id: number; title: string; detail: string; time: string; kind: "success" | "info" | "warning" };
+type MonitoringFile = { path: string; extension: string; size_bytes: number; selected: boolean };
+type MonitoringURL = { id?: string; file_path: string; url: string; line_number: number; discovered_at?: string };
 
 const navigation: { id: Page; label: string; icon: typeof LayoutDashboard; group: string }[] = [
   { id: "overview", label: "Vue d'ensemble", icon: LayoutDashboard, group: "ESPACE DE TRAVAIL" },
@@ -55,6 +57,16 @@ export default function App() {
   const [scanError, setScanError] = useState("");
   const [events, setEvents] = useState<EventItem[]>([]);
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
+  const [monitoringProjectId, setMonitoringProjectId] = useState("");
+  const [monitoringFiles, setMonitoringFiles] = useState<MonitoringFile[]>([]);
+  const [monitoringSelectedPaths, setMonitoringSelectedPaths] = useState<string[]>([]);
+  const [monitoringUrls, setMonitoringUrls] = useState<MonitoringURL[]>([]);
+  const [monitoringFileSearch, setMonitoringFileSearch] = useState("");
+  const [monitoringLoading, setMonitoringLoading] = useState(false);
+  const [monitoringSaving, setMonitoringSaving] = useState(false);
+  const [monitoringRefreshing, setMonitoringRefreshing] = useState(false);
+  const [monitoringError, setMonitoringError] = useState("");
+  const [monitoringMessage, setMonitoringMessage] = useState("");
 
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem("sentinel-theme", theme); }, [theme]);
   useEffect(() => { localStorage.setItem("sentinel-autonomy", autonomy); }, [autonomy]);
@@ -71,6 +83,14 @@ export default function App() {
     finally { setLoading(false); }
   }
   useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    if (projects.length && !projects.some(project => project.id === monitoringProjectId)) {
+      setMonitoringProjectId(projects[0].id);
+    }
+  }, [projects, monitoringProjectId]);
+  useEffect(() => {
+    if (page === "monitoring" && monitoringProjectId) void loadUrlMonitoring(monitoringProjectId);
+  }, [page, monitoringProjectId]);
   function log(title: string, detail: string, kind: EventItem["kind"]) {
     setEvents(prev => [{ id: Date.now(), title, detail, time: new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }), kind }, ...prev]);
   }
@@ -101,6 +121,76 @@ export default function App() {
       setDiagnosticError(message); log("Échec du diagnostic", `${project.name} · ${message}`, "warning");
     } finally { setDiagnosingId(null); }
   }
+  async function loadUrlMonitoring(projectId: string) {
+    setMonitoringLoading(true); setMonitoringError(""); setMonitoringMessage("");
+    try {
+      const [filesResponse, urlsResponse] = await Promise.all([
+        fetch(`/api/projects/${projectId}/url-monitoring/files`),
+        fetch(`/api/projects/${projectId}/url-monitoring/urls`),
+      ]);
+      const filesData = await filesResponse.json();
+      const urlsData = await urlsResponse.json();
+      if (!filesResponse.ok) throw new Error(filesData.detail || "Impossible de charger les fichiers.");
+      if (!urlsResponse.ok) throw new Error(urlsData.detail || "Impossible de charger les URL.");
+      const nextFiles = (filesData.files || []) as MonitoringFile[];
+      setMonitoringFiles(nextFiles);
+      setMonitoringSelectedPaths(nextFiles.filter(file => file.selected).map(file => file.path));
+      setMonitoringUrls((urlsData.urls || []) as MonitoringURL[]);
+    } catch (e) {
+      setMonitoringError(e instanceof Error ? e.message : "Erreur inconnue");
+      setMonitoringFiles([]); setMonitoringSelectedPaths([]); setMonitoringUrls([]);
+    } finally { setMonitoringLoading(false); }
+  }
+
+  async function saveUrlMonitoringSelection() {
+    if (!monitoringProjectId) return;
+    setMonitoringSaving(true); setMonitoringError(""); setMonitoringMessage("");
+    try {
+      const response = await fetch(`/api/projects/${monitoringProjectId}/url-monitoring/files`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ files: monitoringSelectedPaths }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Impossible d'enregistrer la sélection.");
+      const summary = `${data.selected_files} fichier(s) sélectionné(s) · ${data.url_count} URL trouvée(s).${data.skipped_files?.length ? ` ${data.skipped_files.length} fichier(s) ignoré(s) car non UTF-8.` : ""}`;
+      log("Fichiers de surveillance enregistrés", `${data.selected_files} fichier(s) · ${data.url_count} URL`, "success");
+      await loadUrlMonitoring(monitoringProjectId);
+      setMonitoringMessage(summary);
+    } catch (e) {
+      setMonitoringError(e instanceof Error ? e.message : "Erreur inconnue");
+    } finally { setMonitoringSaving(false); }
+  }
+
+  async function refreshUrlMonitoring() {
+    if (!monitoringProjectId) return;
+    setMonitoringRefreshing(true); setMonitoringError(""); setMonitoringMessage("");
+    try {
+      const response = await fetch(`/api/projects/${monitoringProjectId}/url-monitoring/refresh`, { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Impossible d'actualiser les URL.");
+      setMonitoringUrls((data.urls || []) as MonitoringURL[]);
+      setMonitoringMessage(`${data.url_count} URL trouvée(s) dans ${data.selected_files} fichier(s) sélectionné(s).`);
+      if (data.skipped_files?.length) setMonitoringMessage(prev => `${prev} ${data.skipped_files.length} fichier(s) ignoré(s).`);
+      log("Inventaire des URL actualisé", `${data.url_count} URL détectée(s)`, "success");
+    } catch (e) {
+      setMonitoringError(e instanceof Error ? e.message : "Erreur inconnue");
+    } finally { setMonitoringRefreshing(false); }
+  }
+
+  function toggleMonitoringFile(path: string) {
+    if (monitoringSelectedPaths.includes(path)) {
+      setMonitoringSelectedPaths(monitoringSelectedPaths.filter(item => item !== path));
+      setMonitoringError("");
+      return;
+    }
+    if (monitoringSelectedPaths.length >= 1000) {
+      setMonitoringError("La sélection est limitée à 1 000 fichiers.");
+      return;
+    }
+    setMonitoringSelectedPaths([...monitoringSelectedPaths, path]);
+    setMonitoringError("");
+  }
+
   async function addProject(event: React.FormEvent) {
     event.preventDefault(); setError("");
     try {
@@ -195,6 +285,9 @@ export default function App() {
 
   const filtered = useMemo(() => projects.filter(p => `${p.name} ${p.path}`.toLowerCase().includes(search.toLowerCase())), [projects, search]);
   const current = copy[page];
+  const filteredMonitoringFiles = useMemo(() => monitoringFiles.filter(file =>
+    file.path.toLowerCase().includes(monitoringFileSearch.toLowerCase())
+  ), [monitoringFiles, monitoringFileSearch]);
 
   return <div className="app-shell">
     <aside className="sidebar">
@@ -229,7 +322,35 @@ export default function App() {
           {diagnosticReport && <div className="scan-report"><div className="report-head"><div><div className="eyebrow">RAPPORT DE DIAGNOSTIC</div><h3>{diagnosticReport.root}</h3></div><span className="read-only"><ShieldCheck size={13}/> Lecture seule</span></div><div className="scan-metrics"><Metric value={diagnosticReport.files_inspected} label="Fichiers inspectés"/><Metric value={diagnosticReport.findings_count} label="Constats"/><Metric value={diagnosticReport.external_urls_found} label="URL repérées"/></div><div className="report-actions"><button className="secondary-button" onClick={exportDiagnosticJson}><Download size={14}/> Exporter en JSON</button><button className="secondary-button" onClick={() => void copyDiagnosticForAI()}><Clipboard size={14}/> Copier pour une IA</button></div><div className="tag-list">{Object.entries(diagnosticReport.severity_counts).map(([level,count]) => <span className="tag" key={level}>{level} <b>{count}</b></span>)}</div>{diagnosticReport.findings.length ? <div className="diagnostic-findings">{diagnosticReport.findings.map((f,i) => <article className="finding-card" key={`${f.code}-${f.file}-${f.line}-${i}`}><div className="finding-top"><strong>{f.title}</strong><span className={`severity severity-${f.severity}`}>{f.severity}</span></div><p>{f.message}</p><small>{f.file || "Projet"}{f.line ? ` · ligne ${f.line}` : ""} · {f.code}</small>{f.evidence && <pre>{f.evidence}</pre>}{f.recommendation && <div className="finding-recommendation">Piste : {f.recommendation}</div>}</article>)}</div> : <div className="quiet-empty"><CircleCheck size={20}/><span>Aucun constat avec les règles actuelles.</span></div>}<ul className="diagnostic-notes">{diagnosticReport.notes.map((note,i) => <li key={i}>{note}</li>)}</ul></div>}
         </section>}
 
-        {page === "monitoring" && <div className="feature-grid"><div className="panel feature-hero"><div className="feature-icon orange"><Radar size={22}/></div><div className="eyebrow">MODULE EN PRÉPARATION</div><h2>Surveillance des projets</h2><p>La surveillance continue permettra de vérifier périodiquement les URL, services, dépendances et ressources de vos projets.</p><div className="feature-status"><span className="status-ring"/> Pas encore activée</div></div><div className="panel"><PanelTitle title="Contrôles prévus" subtitle="Les prochaines briques du module"/><FeatureRow icon={<Globe2 size={17}/>} title="Disponibilité HTTP" text="Vérifier que les sites et API répondent."/><FeatureRow icon={<Zap size={17}/>} title="Liens et ressources" text="Repérer les URL cassées ou obsolètes."/><FeatureRow icon={<Code2 size={17}/>} title="Dépendances" text="Identifier les versions à surveiller."/><FeatureRow icon={<Clock3 size={17}/>} title="Planification" text="Définir une fréquence de contrôle."/></div></div>}
+        {page === "monitoring" && <div className="url-monitor-layout">
+          <section className="panel">
+            <PanelTitle title="Fichiers à surveiller" subtitle="Sélectionne jusqu'à 1 000 fichiers dont Sentinel doit extraire les URL." action={<span className="read-only"><ShieldCheck size={13}/> Lecture seule</span>}/>
+            {!projects.length ? <Empty icon={<FolderGit2 size={22}/>} title="Aucun projet enregistré" text="Ajoute d'abord un projet pour choisir ses fichiers."/> : <>
+              <label className="monitor-project-picker">Projet
+                <select value={monitoringProjectId} onChange={event => setMonitoringProjectId(event.target.value)}>
+                  {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+                </select>
+              </label>
+              <div className="monitor-file-toolbar"><div className="search-box"><Search size={15}/><input value={monitoringFileSearch} onChange={event => setMonitoringFileSearch(event.target.value)} placeholder="Rechercher un fichier…"/></div><span className="result-count">{monitoringSelectedPaths.length} sélectionné(s)</span></div>
+              {monitoringLoading ? <div className="quiet-empty"><RefreshCw size={17} className="spin"/> Chargement des fichiers…</div> : <div className="url-file-list">
+                {filteredMonitoringFiles.map(file => <label className="url-file-row" key={file.path}>
+                  <input type="checkbox" checked={monitoringSelectedPaths.includes(file.path)} onChange={() => toggleMonitoringFile(file.path)}/>
+                  <span className="url-file-name"><strong>{file.path}</strong><small>{file.extension} · {(file.size_bytes / 1024).toFixed(1)} Ko</small></span>
+                </label>)}
+                {!filteredMonitoringFiles.length && <div className="quiet-empty">{monitoringFiles.length ? "Aucun fichier ne correspond à cette recherche." : "Aucun fichier texte compatible trouvé dans ce projet."}</div>}
+              </div>}
+              <div className="monitor-actions"><button className="secondary-button" onClick={() => { setMonitoringSelectedPaths(monitoringFiles.slice(0, 1000).map(file => file.path)); setMonitoringMessage(monitoringFiles.length > 1000 ? "Limite de 1 000 fichiers : seuls les 1 000 premiers sont sélectionnés." : "Tous les fichiers affichés sont sélectionnés."); setMonitoringError(""); }} disabled={!monitoringFiles.length}>Tout sélectionner</button><button className="secondary-button" onClick={() => setMonitoringSelectedPaths([])} disabled={!monitoringSelectedPaths.length}>Tout désélectionner</button><button className="primary-button" onClick={() => void saveUrlMonitoringSelection()} disabled={monitoringSaving || monitoringLoading}><Check size={14}/>{monitoringSaving ? "Enregistrement…" : "Enregistrer la sélection"}</button></div>
+            </>}
+            {monitoringError && <div className="error-banner"><AlertTriangle size={15}/>{monitoringError}</div>}
+            {monitoringMessage && <div className="info-note"><CircleCheck size={15}/><span>{monitoringMessage}</span></div>}
+          </section>
+          <section className="panel">
+            <PanelTitle title="URL découvertes" subtitle="Chaque référence conserve son fichier et son numéro de ligne." action={<span className="result-count">{monitoringUrls.length} URL</span>}/>
+            <div className="info-note"><ShieldCheck size={15}/><span>Cette étape extrait et enregistre les URL uniquement. Aucun site n'est contacté et aucun fichier n'est modifié.</span></div>
+            <div className="monitor-actions monitor-refresh"><button className="secondary-button" onClick={() => void refreshUrlMonitoring()} disabled={!monitoringProjectId || monitoringRefreshing || monitoringLoading}><RefreshCw size={14} className={monitoringRefreshing ? "spin" : ""}/>{monitoringRefreshing ? "Actualisation…" : "Actualiser les URL des fichiers sélectionnés"}</button></div>
+            {monitoringUrls.length ? <div className="url-results-list">{monitoringUrls.map((item, index) => <article className="url-result" key={item.id || `${item.file_path}-${item.line_number}-${index}`}><a href={item.url} target="_blank" rel="noreferrer">{item.url}</a><small><Code2 size={12}/>{item.file_path} · ligne {item.line_number}</small></article>)}</div> : <Empty icon={<Globe2 size={22}/>} title="Aucune URL enregistrée" text="Sélectionne des fichiers, puis enregistre la sélection pour découvrir leurs URL."/>}
+          </section>
+        </div>}
 
         {page === "activity" && <section className="panel page-panel"><PanelTitle title="Historique de session" subtitle="Les actions enregistrées depuis l'ouverture de Sentinel" action={<span className="result-count">{events.length} événement(s)</span>}/>{events.length ? <EventList events={events}/> : <Empty icon={<Activity size={23}/>} title="Le journal est encore vide" text="Ajoutez un projet ou lancez une analyse pour voir apparaître les premières opérations."/>}</section>}
 

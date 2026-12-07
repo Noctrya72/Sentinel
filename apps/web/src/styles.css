@@ -183,3 +183,27 @@ button:disabled{opacity:.55;cursor:not-allowed}
   .project-row { flex-wrap: wrap; }
   .project-info { min-width: 0; flex: 1 1 calc(100% - 55px); }
 }
+
+/* Phase 5 — sélection de fichiers et inventaire des URL */
+.url-monitor-layout{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:15px;align-items:start}
+.monitor-project-picker{display:grid;gap:7px;margin:14px 0;font-size:10px;font-weight:700;color:var(--muted)}
+.monitor-project-picker select{width:100%;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--text);padding:10px;font:inherit;font-size:11px}
+.monitor-file-toolbar{display:flex;align-items:center;gap:10px;margin:13px 0}
+.monitor-file-toolbar .search-box{max-width:none}
+.url-file-list{max-height:430px;overflow:auto;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.url-file-row{display:flex!important;align-items:center;gap:10px;margin:0!important;padding:10px 5px;border-bottom:1px solid var(--line);cursor:pointer}
+.url-file-row:last-child{border-bottom:0}
+.url-file-row input{accent-color:var(--accent);width:15px;height:15px;flex:none}
+.url-file-name{display:grid;gap:4px;min-width:0;flex:1}
+.url-file-name strong{font:500 10px ui-monospace,Consolas,monospace;overflow-wrap:anywhere;color:var(--text)}
+.url-file-name small{font-size:9px;color:var(--muted)}
+.monitor-actions{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap;margin-top:13px}
+.monitor-actions button{font-size:9px;padding:8px 10px}
+.monitor-refresh{justify-content:flex-start}
+.url-results-list{display:grid;margin-top:12px;max-height:590px;overflow:auto}
+.url-result{display:grid;gap:7px;padding:12px 2px;border-bottom:1px solid var(--line);min-width:0}
+.url-result>a{font:500 10px ui-monospace,Consolas,monospace;color:var(--accent);overflow-wrap:anywhere;text-decoration:none}
+.url-result>a:hover{text-decoration:underline}
+.url-result small{display:flex;align-items:center;gap:5px;font-size:9px;color:var(--muted);overflow-wrap:anywhere}
+@media(max-width:1000px){.url-monitor-layout{grid-template-columns:1fr}}
+@media(max-width:700px){.monitor-file-toolbar{align-items:stretch;flex-direction:column}.monitor-actions{justify-content:stretch}.monitor-actions button{flex:1 1 100%;justify-content:center}.url-file-list{max-height:350px}}

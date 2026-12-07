@@ -1,4 +1,5 @@
 from datetime import datetime
+
 from pydantic import BaseModel, Field, HttpUrl
 
 
@@ -14,5 +15,19 @@ class ProjectRead(BaseModel):
     path: str
     repository_url: str | None
     created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class MonitoredFilesUpdate(BaseModel):
+    files: list[str] = Field(max_length=1000)
+
+
+class MonitoredURLRead(BaseModel):
+    id: str
+    file_path: str
+    url: str
+    line_number: int
+    discovered_at: datetime
 
     model_config = {"from_attributes": True}
