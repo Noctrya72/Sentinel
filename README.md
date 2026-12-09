@@ -1,103 +1,93 @@
 # Sentinel
 
-**Local-first project monitoring and maintenance assistant.**
+**Project Guardian**
 
-Sentinel is a source-available, locally operated assistant that monitors software projects, detects regressions and external changes, proposes repairs, runs checks, and keeps every change auditable and reversible.
+Sentinel is a source-available project monitoring and diagnostics platform. It combines a desktop application with an Android companion app to help developers monitor and inspect their software projects.
 
-> Phase 1 is the foundation: local API, SQLite persistence, project registration, adaptive web interface, health checks, and a first read-only project structure scanner. Monitoring schedules, AI diagnosis, and autonomous repairs are not enabled yet.
+## Features
 
-## Principles
+- Project scanning and diagnostics.
+- Code quality and configuration analysis.
+- Dependency monitoring.
+- URL extraction and availability checks.
+- Monitoring history and diagnostic exports.
+- Mobile project dashboard.
+- QR-code device pairing with desktop approval.
+- Individual mobile device management and revocation.
 
-- Local-first: project metadata and history stay on the user's machine by default.
-- Provider-agnostic: AI models and integrations are adapters, not hard dependencies.
-- Auditable: every proposed or applied change must have a traceable record.
-- Reversible: code changes are isolated in Git branches/worktrees and can be reverted.
-- Safe by default: no unrestricted filesystem access, secrets access, or production deploys.
+## Sentinel Mobile
 
-## Stack
+Sentinel Mobile is the Android companion app for Sentinel Desktop.
 
-- Frontend: React, TypeScript, Vite
-- Backend: Python, FastAPI, Pydantic, SQLAlchemy
-- Database: SQLite
-- Future monitoring: HTTPX and Playwright
-- Future AI: Ollama adapter, with optional external providers
-- Version control: Git CLI / GitHub integration
+**[Browse Sentinel Releases](https://github.com/Noctrya72/Sentinel/releases)**
 
-## Requirements
+When a stable version is published, its APK will be available in the corresponding GitHub Release.
 
-- Python 3.11+
-- Node.js 20+
-- npm
+### First-time setup
 
-## Development
+1. Start Sentinel Desktop on your computer.
+2. Connect your computer and Android phone to the same trusted private Wi-Fi network.
+3. Open **Mobile Devices** in Sentinel Desktop.
+4. Generate a pairing QR code.
+5. Scan the QR code using Sentinel Mobile.
+6. Approve the new device on your computer.
+
+Once approved, the phone can access the information made available by Sentinel.
+
+> Sentinel Mobile V1 is primarily read-only. Project analysis and project modifications are still performed from Sentinel Desktop.
+
+## Development setup
+
+The following instructions describe the Windows development environment.
 
 ### Backend
 
+Open a PowerShell terminal:
+
 ```powershell
-cd apps/api
-py -m venv .venv
+cd C:\sentinel\sentinel-phase5-dev\apps\api
 .\.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
-uvicorn sentinel_api.main:app --reload
+python -m uvicorn sentinel_api.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-API: http://127.0.0.1:8000  
-Docs: http://127.0.0.1:8000/docs
+### Desktop frontend
 
-### Frontend
-
-In a second terminal:
+Open a second PowerShell terminal:
 
 ```powershell
-cd apps/web
+cd C:\sentinel\sentinel-phase5-dev\apps\web
 npm install
 npm run dev
 ```
 
-Open the URL printed by Vite (normally http://localhost:5173).
+Open the local URL displayed by Vite.
 
-The frontend proxies `/api` requests to `http://127.0.0.1:8000`.
+## Network security
 
-## Project layout
+- Use a trusted private network for mobile pairing.
+- Do not expose port 8000 to the Internet.
+- Do not use public or guest Wi-Fi for pairing.
+- Do not configure router port forwarding for the Sentinel API.
 
-```text
-sentinel/
-├── apps/
-│   ├── api/                 # FastAPI backend
-│   └── web/                 # React dashboard
-├── config/
-│   └── examples/            # Example project profiles
-├── docs/                    # Architecture and safety docs
-├── plugins/                 # Future plugin contracts and integrations
-├── scripts/                 # Developer scripts
-├── .github/workflows/       # CI
-├── LICENSE                  # CC BY-NC-SA 4.0
-└── README.md
-```
+**Important:** Mobile V1 uses HTTP over the local network. It does not provide end-to-end TLS encryption.
 
-## Current API
+## Languages
 
-- `GET /api/health` — API and database health
-- `GET /api/projects` — list registered projects
-- `POST /api/projects` — register a project
-- `GET /api/projects/{project_id}` — project details
-- `POST /api/projects/{project_id}/scan` — read-only structure scan (skips dependency/build folders; does not modify project files)
-- `POST /api/projects/{project_id}/diagnostics` — bounded local static diagnostics (configuration syntax, dependency specifications, selected code markers and URL syntax; no network checks)
-- `GET /api/projects/{project_id}/url-monitoring/files` — list compatible text files and their selection state (does not read file contents)
-- `PUT /api/projects/{project_id}/url-monitoring/files` — save the selected-file allowlist and extract URL occurrences from those files
-- `GET /api/projects/{project_id}/url-monitoring/urls` — list stored URL references with their source file and line
-- `POST /api/projects/{project_id}/url-monitoring/refresh` — re-read only selected files and refresh the URL inventory
+- English: original documentation.
+- [Français](docs/translations/README.fr.md)
 
-## Current scanner
+French translations:
+- [Technical documentation](docs/translations/README-TECHNIQUE.fr.md)
+- [Security model](docs/translations/SECURITY.fr.md)
+- [Roadmap](docs/translations/ROADMAP.fr.md)
+## Documentation
 
-The first scanner inventories file names, directory counts, extensions, and a few technology markers. It skips common generated/dependency directories (such as `.git`, `.venv`, and `node_modules`), does not follow symlinks, and does not read source-code contents. It is an initial structural inventory, not a vulnerability or quality audit. The diagnostic engine performs bounded local checks only; it does not fetch external URLs, query package registries, or modify project files.
+- [Technical documentation](docs/README-TECHNIQUE.md)
+- [Security documentation](docs/SECURITY.md)
+- [Project roadmap](docs/ROADMAP.md)
 
-The first URL-monitoring increment is also read-only: the user selects compatible text files, Sentinel extracts absolute HTTP(S) URL occurrences and stores each URL with its relative file path and line number in SQLite. Only selected files are read, with a 1 MB per-file limit. `node_modules`, build output and other excluded folders are not traversed. The inventory can be manually refreshed after project files change. URL reachability checks and scheduled runs are not implemented in this increment.
+## Repository
 
-## Security status
+[GitHub: Noctrya72/Sentinel](https://github.com/Noctrya72/Sentinel)
 
-Sentinel is currently an early development tool, not a production-ready autonomous agent. Do not connect it to important repositories or production credentials yet. Future execution features must use an isolated workspace, explicit permission scopes, resource limits, audit logs, and tested rollback procedures.
-
-## License
-
-Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0). See [LICENSE](LICENSE) and the [full legal code](https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode).
+Sentinel is under active development. Features and interfaces may change between versions.

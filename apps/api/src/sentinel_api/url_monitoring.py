@@ -78,6 +78,18 @@ def _safe_file(root: Path, relative_value: str) -> tuple[Path, str, int]:
     return resolved, relative, size_bytes
 
 
+def get_file_fingerprint(root_value: str, relative_value: str) -> dict:
+    """Return safe metadata used to detect changes without rereading file contents."""
+    root = _project_root(root_value)
+    path, relative, size_bytes = _safe_file(root, relative_value)
+    stat = path.stat()
+    return {
+        "relative_path": relative,
+        "modified_ns": stat.st_mtime_ns,
+        "size_bytes": size_bytes,
+    }
+
+
 def list_monitorable_files(root_value: str, selected_paths: set[str] | None = None) -> dict:
     """List eligible text files without reading their contents."""
     root = _project_root(root_value)
